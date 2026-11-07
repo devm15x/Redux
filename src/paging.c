@@ -2,8 +2,8 @@
 // ram sucks
 #include "paging.h"
 #include "debug.h"
-#include <stdint.h>
 #include <stddef.h>
+#include <stdint.h>
 
 static uint64_t g_hhdm_offset = 0;
 
@@ -11,346 +11,230 @@ static uintptr_t next_free_page = 0;
 static uintptr_t free_region_end = 0;
 #define TEST_ADDRESS 0x0000000040000000ULL
 
-void *paging_phys_to_virt(
-    uintptr_t physical
-)
-{
-    return (void *)(
-        physical +
-        g_hhdm_offset
-    );
+void *paging_phys_to_virt(uintptr_t physical) {
+  return (void *)(physical + g_hhdm_offset);
 }
 
-static uintptr_t read_cr3(void)
-{
-    uintptr_t value;
+static uintptr_t read_cr3(void) {
+  uintptr_t value;
 
-    __asm__ volatile(
-        "mov %%cr3, %0"
-        : "=r"(value)
-    );
+  __asm__ volatile("mov %%cr3, %0" : "=r"(value));
 
-    return value;
+  return value;
 }
 
-uintptr_t paging_alloc_page(void)
-{
-    if (next_free_page == 0 ||
-        next_free_page + PAGE_SIZE >
-        free_region_end)
-    {
-        return 0;
-    }
+uintptr_t paging_alloc_page(void) {
+  if (next_free_page == 0 || next_free_page + PAGE_SIZE > free_region_end) {
+    return 0;
+  }
 
-    uintptr_t physical =
-        next_free_page;
+  uintptr_t physical = next_free_page;
 
-    next_free_page += PAGE_SIZE;
+  next_free_page += PAGE_SIZE;
 
-    uint8_t *virtual =
-        (uint8_t *)
-        paging_phys_to_virt(
-            physical
-        );
+  uint8_t *virtual = (uint8_t *)paging_phys_to_virt(physical);
 
-    for (size_t i = 0;
-         i < PAGE_SIZE;
-         i++)
-    {
-        virtual[i] = 0;
-    }
+  for (size_t i = 0; i < PAGE_SIZE; i++) {
+    virtual[i] = 0;
+  }
 
-    return physical;
+  return physical;
 }
 
-static uintptr_t allocate_table_page(void)
-{
-    return paging_alloc_page();
+uintptr_t paging_alloc_pages(size_t count) {
+
+  if (count == 0) {
+    return 0;
+  }
+
+  if (count > SIZE_MAX / PAGE_SIZE) {
+    return 0;
+  }
+  size_t bytes_needed = count * PAGE_SIZE;
+
+  if (next_free_page == 0) {
+    return 0;
+  }
+  if (next_free_page > free_region_end) {
+    return 0;
+  }
+  if (bytes_needed > free_region_end - next_free_page) {
+    return 0;
+  }
+
+  uintptr_t start = next_free_page;
+  next_free_page += bytes_needed;
+  uint8_t *pages_allocated = paging_phys_to_virt(start);
+  for (size_t i = 0; i < bytes_needed; i++) {
+    pages_allocated[i] = 0;
+  }
+  return start;
+}
+static uintptr_t allocate_table_page(void) { return paging_alloc_page(); }
+
+static uint64_t *get_next_table(uint64_t *table, size_t index, uint64_t flags) {
+  uint64_t entry = table[index];
+
+  if (entry & PAGE_PRESENT) {
+
+    if (entry & PAGE_PS) {
+      return NULL;
+    }
+
+    if (flags & PAGE_USER) {
+      table[index] |= PAGE_USER;
+
+      entry = table[index];
+    }
+
+    uintptr_t physical = entry & PAGE_ADDRESS_MASK;
+
+    return (uint64_t *)paging_phys_to_virt(physical);
+  }
+
+  uintptr_t new_table = allocate_table_page();
+
+  if (new_table == 0) {
+    return NULL;
+  }
+
+  uint64_t table_flags = PAGE_PRESENT | PAGE_WRITABLE;
+
+  if (flags & PAGE_USER) {
+    table_flags |= PAGE_USER;
+  }
+
+  table[index] = new_table | table_flags;
+
+  return (uint64_t *)paging_phys_to_virt(new_table);
 }
 
+void paging_init(struct limine_memmap_response *memmap, uint64_t hhdm_offset) {
+  g_hhdm_offset = hhdm_offset;
 
-static uint64_t *get_next_table(
-    uint64_t *table,
-    size_t index,
-    uint64_t flags
-)
-{
-    uint64_t entry =
-        table[index];
+  next_free_page = 0;
+  free_region_end = 0;
 
-    if (entry & PAGE_PRESENT)
-    {
+  if (memmap == NULL) {
+    return;
+  }
 
-        if (entry & PAGE_PS)
-        {
-            return NULL;
-        }
+  for (uint64_t i = 0; i < memmap->entry_count; i++) {
+    struct limine_memmap_entry *entry = memmap->entries[i];
 
-
-        if (flags & PAGE_USER)
-        {
-            table[index] |=
-                PAGE_USER;
-
-            entry =
-                table[index];
-        }
-
-        uintptr_t physical =
-            entry &
-            PAGE_ADDRESS_MASK;
-
-        return
-            (uint64_t *)
-            paging_phys_to_virt(
-                physical
-            );
+    if (entry->type != LIMINE_MEMMAP_USABLE) {
+      continue;
     }
 
-    uintptr_t new_table =
-        allocate_table_page();
+    uintptr_t start = (entry->base + 4095) & ~((uintptr_t)4095);
 
-    if (new_table == 0)
-    {
-        return NULL;
+    uintptr_t end = (entry->base + entry->length) & ~((uintptr_t)4095);
+
+    if (end > start) {
+      next_free_page = start;
+
+      free_region_end = end;
+
+      break;
     }
-
-    uint64_t table_flags =
-        PAGE_PRESENT |
-        PAGE_WRITABLE;
-
-    if (flags & PAGE_USER)
-    {
-        table_flags |=
-            PAGE_USER;
-    }
-
-    table[index] =
-        new_table |
-        table_flags;
-
-    return
-        (uint64_t *)
-        paging_phys_to_virt(
-            new_table
-        );
+  }
 }
 
-void paging_init(
-    struct limine_memmap_response *memmap,
-    uint64_t hhdm_offset
-)
-{
-    g_hhdm_offset =
-        hhdm_offset;
+bool paging_map_page(uintptr_t virtual_address, uintptr_t physical_address,
+                     uint64_t flags) {
+  virtual_address &= ~(PAGE_SIZE - 1);
 
-    next_free_page = 0;
-    free_region_end = 0;
+  physical_address &= ~(PAGE_SIZE - 1);
 
-    if (memmap == NULL)
-    {
-        return;
-    }
+  uintptr_t cr3 = read_cr3();
 
-    for (uint64_t i = 0;
-         i < memmap->entry_count;
-         i++)
-    {
-        struct limine_memmap_entry *entry =
-            memmap->entries[i];
+  uintptr_t pml4_physical = cr3 & PAGE_ADDRESS_MASK;
 
-        if (entry->type !=
-            LIMINE_MEMMAP_USABLE)
-        {
-            continue;
-        }
+  uint64_t *pml4 = (uint64_t *)paging_phys_to_virt(pml4_physical);
 
-        uintptr_t start =
-            (entry->base + 4095)
-            & ~((uintptr_t)4095);
+  size_t pml4_index = (virtual_address >> 39) & 0x1FF;
 
-        uintptr_t end =
-            (entry->base +
-             entry->length)
-            & ~((uintptr_t)4095);
+  size_t pdpt_index = (virtual_address >> 30) & 0x1FF;
 
-        if (end > start)
-        {
-            next_free_page =
-                start;
+  size_t pd_index = (virtual_address >> 21) & 0x1FF;
 
-            free_region_end =
-                end;
+  size_t pt_index = (virtual_address >> 12) & 0x1FF;
 
-            break;
-        }
-    }
+  uint64_t intermediate_flags = 0;
+
+  if (flags & PAGE_USER) {
+    intermediate_flags |= PAGE_USER;
+  }
+
+  uint64_t *pdpt = get_next_table(pml4, pml4_index, intermediate_flags);
+
+  if (pdpt == NULL) {
+    return false;
+  }
+
+  uint64_t *pd = get_next_table(pdpt, pdpt_index, intermediate_flags);
+
+  if (pd == NULL) {
+    return false;
+  }
+
+  uint64_t *pt = get_next_table(pd, pd_index, intermediate_flags);
+
+  if (pt == NULL) {
+    return false;
+  }
+
+  pt[pt_index] = (physical_address & PAGE_ADDRESS_MASK) | flags | PAGE_PRESENT;
+
+  __asm__ volatile("invlpg (%0)" : : "r"(virtual_address) : "memory");
+
+  return true;
 }
 
-bool paging_map_page(
-    uintptr_t virtual_address,
-    uintptr_t physical_address,
-    uint64_t flags
-)
-{
-    virtual_address &=
-        ~(PAGE_SIZE - 1);
+bool paging_test(void) {
+  qemu_debug_print("[PAGING] Starting USER page test...\n");
 
-    physical_address &=
-        ~(PAGE_SIZE - 1);
+  uintptr_t physical = paging_alloc_page();
 
-    uintptr_t cr3 =
-        read_cr3();
+  if (physical == 0) {
+    qemu_debug_print("[PAGING] FAIL: allocation failed\n");
+    return false;
+  }
 
-    uintptr_t pml4_physical =
-        cr3 &
-        PAGE_ADDRESS_MASK;
+  if (!paging_map_page(TEST_ADDRESS, physical, PAGE_USER | PAGE_WRITABLE)) {
+    qemu_debug_print("[PAGING] FAIL: user mapping failed\n");
+    return false;
+  }
 
-    uint64_t *pml4 =
-        (uint64_t *)
-        paging_phys_to_virt(
-            pml4_physical
-        );
+  qemu_debug_print("[PAGING] User page mapped\n");
 
-    size_t pml4_index =
-        (virtual_address >> 39) &
-        0x1FF;
+  volatile uint64_t *test = (volatile uint64_t *)TEST_ADDRESS;
 
-    size_t pdpt_index =
-        (virtual_address >> 30) &
-        0x1FF;
+  const uint64_t test_value = 0xCAFEBABEDEADBEEFULL;
 
-    size_t pd_index =
-        (virtual_address >> 21) &
-        0x1FF;
+  /*
+   * Ring 0 is allowed to access user pages,
+   * so this tests the mapping without entering Ring 3 yet.
+   */
+  *test = test_value;
 
-    size_t pt_index =
-        (virtual_address >> 12) &
-        0x1FF;
+  if (*test != test_value) {
+    qemu_debug_print("[PAGING] FAIL: virtual readback mismatch\n");
+    return false;
+  }
 
-    uint64_t intermediate_flags =
-        0;
+  /*
+   * Check the same physical page through the HHDM.
+   */
+  volatile uint64_t *physical_view =
+      (volatile uint64_t *)paging_phys_to_virt(physical);
 
-    if (flags & PAGE_USER)
-    {
-        intermediate_flags |=
-            PAGE_USER;
-    }
+  if (*physical_view != test_value) {
+    qemu_debug_print("[PAGING] FAIL: physical readback mismatch\n");
+    return false;
+  }
 
-    uint64_t *pdpt =
-        get_next_table(
-            pml4,
-            pml4_index,
-            intermediate_flags
-        );
+  qemu_debug_print("[PAGING] USER PAGE SUCCESS!\n");
 
-    if (pdpt == NULL)
-    {
-        return false;
-    }
-
-    uint64_t *pd =
-        get_next_table(
-            pdpt,
-            pdpt_index,
-            intermediate_flags
-        );
-
-    if (pd == NULL)
-    {
-        return false;
-    }
-
-    uint64_t *pt =
-        get_next_table(
-            pd,
-            pd_index,
-            intermediate_flags
-        );
-
-    if (pt == NULL)
-    {
-        return false;
-    }
-
-    pt[pt_index] =
-        (physical_address &
-         PAGE_ADDRESS_MASK)
-        |
-        flags
-        |
-        PAGE_PRESENT;
-
-    __asm__ volatile(
-        "invlpg (%0)"
-        :
-        : "r"(virtual_address)
-        : "memory"
-    );
-
-    return true;
-}
-
-bool paging_test(void)
-{
-    qemu_debug_print("[PAGING] Starting USER page test...\n");
-
-    uintptr_t physical =
-        paging_alloc_page();
-
-    if (physical == 0)
-    {
-        qemu_debug_print("[PAGING] FAIL: allocation failed\n");
-        return false;
-    }
-
-    if (!paging_map_page(
-            TEST_ADDRESS,
-            physical,
-            PAGE_USER |
-            PAGE_WRITABLE))
-    {
-        qemu_debug_print("[PAGING] FAIL: user mapping failed\n");
-        return false;
-    }
-
-    qemu_debug_print("[PAGING] User page mapped\n");
-
-    volatile uint64_t *test =
-        (volatile uint64_t *)
-        TEST_ADDRESS;
-
-    const uint64_t test_value =
-        0xCAFEBABEDEADBEEFULL;
-
-    /*
-     * Ring 0 is allowed to access user pages,
-     * so this tests the mapping without entering Ring 3 yet.
-     */
-    *test = test_value;
-
-    if (*test != test_value)
-    {
-        qemu_debug_print("[PAGING] FAIL: virtual readback mismatch\n");
-        return false;
-    }
-
-    /*
-     * Check the same physical page through the HHDM.
-     */
-    volatile uint64_t *physical_view =
-        (volatile uint64_t *)
-        paging_phys_to_virt(
-            physical
-        );
-
-    if (*physical_view != test_value)
-    {
-        qemu_debug_print("[PAGING] FAIL: physical readback mismatch\n");
-        return false;
-    }
-
-    qemu_debug_print("[PAGING] USER PAGE SUCCESS!\n");
-
-    return true;
+  return true;
 }
