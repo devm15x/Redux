@@ -375,10 +375,40 @@ static void shell_execute(void)
     else if (strings_equal(argv[0], "clear") ||
              strings_equal(argv[0], "cls"))
     {
-        terminal_clear(
-    shell_framebuffer,
-    terminal_get_background()
-);
+		uint32_t color = 0x00081A33;
+		if (argc > 1) {
+			const char *hex = argv[1];
+			if (hex[0] == '0' && (hex[1] == 'x' || hex[1] == 'X')) {
+				hex += 2;
+			}
+			color = 0;
+			int digits = 0;
+			for (int i = 0; hex[i] != '\0'; i++)
+			{
+				char c = hex[i];
+				int digit;
+				if (c >= '0' && c <= '9') {
+					digit = c - '0';
+				}
+				else if (c >= 'A' && c <= 'F') {
+					digit = c - 'A' + 10;
+				}
+				else if (c >= 'a' && c <= 'f') {
+					digit = c - 'a' + 10;
+				}
+				else {
+					println("Invalid HEX Color");
+					return;
+				}
+				color = (color << 4) | digit;
+				digits++;
+			}
+			if (digits != 6) {
+				println("Color must have exactly 6 hex digits!");
+				return;
+			}
+		}
+        terminal_clear(shell_framebuffer, color);
     }
     else if (strings_equal(argv[0], "touchtest")) {
         shell_create_test_file();
