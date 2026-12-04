@@ -14,4 +14,7 @@ void acpi_pm_wait_ms(uint32_t ms);
 
 uint64_t acpi_pm_timer_frequency(void);
 
+bool acpi_shutdown_available(void);
+bool acpi_shutdown(void);
+
 #endif

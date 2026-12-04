@@ -6,10 +6,9 @@
 #include "drivers/ff.h"
 #include <stddef.h>
 #include <stdint.h>
-#include "drivers/elf.h"
 #include "drivers/elf3.h"
-#include "program0.h"
 #include "program3.h"
+#include "acpi.h"
 
 #define SHELL_BUFFER_SIZE 128
 #define SHELL_MAX_ARGS 16
@@ -413,19 +412,6 @@ static void shell_execute(void)
     else if (strings_equal(argv[0], "touchtest")) {
         shell_create_test_file();
     }
-    else if (strings_equal(argv[0], "run0"))
-    {
-        if (argc < 2)
-        {
-            println("Usage: run <file>");
-        }
-        else
-        {
-            char normalized[256];
-            normalize_path(argv[1], normalized, sizeof(normalized));
-            program_run(normalized);
-        }
-    }
     else if (strings_equal(argv[0], "run"))
     {
         if (argc < 2)
@@ -439,6 +425,9 @@ static void shell_execute(void)
             program_run3(normalized);
         }
     }
+	else if (strings_equal(argv[0], "shutdown")) {
+		acpi_shutdown();
+	}
     else if (strings_equal(argv[0], "mkfolder"))
     {
         if (argc < 2)

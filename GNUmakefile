@@ -1,7 +1,7 @@
 # Nuke built-in rules.
 .SUFFIXES:
 
-override OUTPUT := myos
+override OUTPUT := rdxsystem
 override ISO := redux.iso
 override ISO_ROOT := iso_root
 
@@ -11,7 +11,7 @@ TOOLCHAIN_PREFIX ?= /c/cross/bin/x86_64-elf-
 CODENAME := BREAKING NEWS! (local gamer just touched grass)
 
 # Local NASM installation
-NASM ?= /c/Users/DanielFenech/Documents/reduxkernel/src/nasm-3.02/nasm.exe
+NASM ?= src/nasm-3.02/nasm.exe
 
 ifneq ($(TOOLCHAIN),)
     ifeq ($(TOOLCHAIN_PREFIX),)

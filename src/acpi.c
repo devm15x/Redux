@@ -1,8 +1,10 @@
 #include <stdint.h>
 #include <stdbool.h>
 #include <stddef.h>
-
+#include <panic.h>
 #include "acpi.h"
+#include "aml.h"
+#include "aml_s5.h"
 
 #define ACPI_PM_TIMER_FREQUENCY 3579545ULL
 
@@ -132,6 +134,9 @@ static uint16_t pm_timer_port = 0;
 
 static volatile uint32_t *pm_timer_mmio = NULL;
 
+static fadt_t *fadt = NULL;
+static bool s5_valid = false;
+static uint8_t s5_a = 0, s5_b = 0;
 static inline void debug_putc(
     char c
 )
@@ -483,6 +488,7 @@ bool acpi_init(
     acpi_hhdm_offset =
         hhdm_offset;
 
+    s5_valid = false;
     pm_timer_present = false;
     pm_timer_is_32bit = false;
     pm_timer_is_io = false;
@@ -543,7 +549,7 @@ bool acpi_init(
         "ACPI: RSDP checksum OK"
     );
 
-    fadt_t *fadt = NULL;
+    fadt = NULL;
 
     if (rsdp1->revision >= 2)
     {
@@ -812,6 +818,35 @@ bool acpi_init(
     debug_print(
         "ACPI: initialization complete"
     );
+	
+	uint64_t dsdt_address = 0;
+	if (fadt->header.length >=
+    offsetof(fadt_t, x_dsdt) + sizeof(fadt->x_dsdt)
+	&& fadt->x_dsdt != 0)
+	{
+		dsdt_address = fadt->x_dsdt;
+	}
+	else if (fadt->dsdt != 0)
+	{
+		dsdt_address = fadt->dsdt;
+	}
+	else
+	{
+		panic("No DSDT address!");
+	}
+	acpi_sdt_header_t * dsdt = physical_to_virtual(dsdt_address);
+	if (signature_equals(dsdt->signature, "DSDT") && dsdt->length >= sizeof(acpi_sdt_header_t) && checksum_ok(dsdt, dsdt->length)) {
+		
+	}
+	else {
+		panic("Invalid DSDT! Are you sure your computer supports it?");
+	}
+	
+    const uint8_t *aml = (const uint8_t *)dsdt + sizeof(acpi_sdt_header_t);
+    size_t aml_size = dsdt->length - sizeof(acpi_sdt_header_t);
+    s5_valid = aml_find_s5(aml, aml_size, &s5_a, &s5_b);
+    if (s5_valid) debug_print("ACPI: static S5 package found");
+    else debug_print("ACPI: static S5 package not found; shutdown unavailable");
 
     return true;
 }
@@ -916,4 +951,73 @@ void acpi_pm_wait_ms(
 uint64_t acpi_pm_timer_frequency(void)
 {
     return ACPI_PM_TIMER_FREQUENCY;
+}
+/* Legacy fixed-hardware PM1 control registers. HW-reduced ACPI is not supported. */
+static inline uint16_t acpi_inw(uint16_t port) {
+    uint16_t v;
+    __asm__ volatile("inw %1, %0" : "=a"(v) : "Nd"(port));
+    return v;
+}
+static inline void acpi_outw(uint16_t port, uint16_t v) {
+    __asm__ volatile("outw %0, %1" :: "a"(v), "Nd"(port));
+}
+static inline void acpi_outb(uint16_t port, uint8_t v) {
+    __asm__ volatile("outb %0, %1" :: "a"(v), "Nd"(port));
+}
+static bool pm1_port(uint32_t legacy, const acpi_gas_t *gas,
+                     bool gas_available, uint16_t *port) {
+    if (gas_available && gas->address) {
+        if (gas->address_space != ACPI_ADDRESS_SPACE_IO ||
+            gas->address > 0xFFFF || gas->bit_offset != 0 ||
+            (gas->bit_width && gas->bit_width < 16)) return false;
+        *port = (uint16_t)gas->address;
+        return true;
+    }
+    if (!legacy || legacy > 0xFFFF) return false;
+    *port = (uint16_t)legacy;
+    return true;
+}
+
+bool acpi_shutdown_available(void) {
+    return fadt && s5_valid &&
+        fadt->header.length >= offsetof(fadt_t, pm1_control_length)+1 &&
+        fadt->pm1_control_length >= 2 && !(fadt->flags & (1u << 20));
+}
+
+bool acpi_shutdown(void) {
+    if (!acpi_shutdown_available()) return false;
+    uint16_t a,b=0;
+    bool has_a = fadt->header.length >= offsetof(fadt_t,x_pm1a_control_block)+sizeof(acpi_gas_t);
+    bool has_b = fadt->header.length >= offsetof(fadt_t,x_pm1b_control_block)+sizeof(acpi_gas_t);
+    if (!pm1_port(fadt->pm1a_control_block,&fadt->x_pm1a_control_block,has_a,&a))
+        return false;
+    bool use_b = (has_b && fadt->x_pm1b_control_block.address) || fadt->pm1b_control_block;
+    if (use_b && !pm1_port(fadt->pm1b_control_block,&fadt->x_pm1b_control_block,has_b,&b))
+        return false;
+
+    /* SCI_EN indicates ACPI mode. SMI_CMD/ACPI_ENABLE is firmware-specific. */
+    if (!(acpi_inw(a) & 1u)) {
+        if (!fadt->smi_command_port || fadt->smi_command_port > 0xFFFF ||
+            !fadt->acpi_enable) return false;
+        acpi_outb((uint16_t)fadt->smi_command_port,fadt->acpi_enable);
+        bool enabled=false;
+        for (unsigned i=0;i<3000;i++) {
+            if (acpi_inw(a)&1u) { enabled=true; break; }
+            if (pm_timer_present) acpi_pm_wait_ms(1);
+            else for (volatile unsigned j=0;j<10000;j++) __asm__ volatile("pause");
+        }
+        if (!enabled) return false;
+    }
+
+    /* Preserve unrelated bits, replace SLP_TYP and assert SLP_EN. */
+    uint16_t va = (uint16_t)((acpi_inw(a) & ~(uint16_t)(7u<<10)) |
+                    ((uint16_t)s5_a<<10) | (1u<<13));
+    if (use_b) {
+        uint16_t vb = (uint16_t)((acpi_inw(b) & ~(uint16_t)(7u<<10)) |
+                        ((uint16_t)s5_b<<10) | (1u<<13));
+        acpi_outw(b,vb);
+    }
+    acpi_outw(a,va);
+    /* A successful shutdown does not return. */
+    return false;
 }

@@ -16,7 +16,6 @@
 #include "drivers/ata.h"
 #include "shell.h"
 #include "drivers/ff.h"
-#include "program0.h"
 #include "idt.h"
 #include "gdt.h"
 #include "apic.h"
@@ -258,7 +257,7 @@ uint32_t cursor_ticks =
     );
 
     arm_redux_clock(
-        cursor_ticks
+      cursor_ticks
     );
 
     paging_test();
@@ -305,7 +304,6 @@ uint32_t cursor_ticks =
         println("");
     }
 
-    program_initialize(framebuffer);
     program_initialize3(framebuffer);
     shell_init(framebuffer);
     while (1)

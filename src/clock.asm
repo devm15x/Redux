@@ -1,5 +1,13 @@
 bits 64
 
+section .data
+align 8
+
+global apic_debug_frame
+
+apic_debug_frame:
+    resq 5
+	
 section .text
 
 global apic_timer_isr_stub
@@ -22,7 +30,10 @@ apic_timer_isr_stub:
     push r14
     push r15
 
+mov rbx, rsp
+and rsp, -16
 call redux_clock_c_handler
+mov rsp, rbx
 
     pop r15
     pop r14
@@ -40,4 +51,25 @@ call redux_clock_c_handler
     pop rax
     pop rbp
 
+
+
+push rax
+mov rax, [rsp + 8]
+mov [rel apic_debug_frame + 0], rax
+mov rax, [rsp + 16]
+mov [rel apic_debug_frame + 8], rax
+mov rax, [rsp + 24]
+mov [rel apic_debug_frame + 16], rax
+mov rax, [rsp + 32]
+mov [rel apic_debug_frame + 24], rax
+mov rax, [rsp + 40]
+mov [rel apic_debug_frame + 32], rax
+pop rax
+
+; so theres this weird thing where for some reason redux breaks under WHPX and this fixes it soooooooo
+; TODO later fix this
+cmp qword [rsp + 8], 0x23
+jne .return
+or qword [rsp + 32], 3
+.return:
 iretq
