@@ -54,8 +54,7 @@ void syscall_init(void) {
   wrmsr(IA32_FMASK, 0x200);
 }
 
-uint64_t syscall_dispatch(uint64_t number, uint64_t arg1, uint64_t arg2,
-                          uint64_t arg3) {
+uint64_t syscall_dispatch(uint64_t number, uint64_t arg1, uint64_t arg2, uint64_t arg3) {
   if (number == 1) {
     println((const char *)arg1);
     return 0;

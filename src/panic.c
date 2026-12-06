@@ -116,8 +116,8 @@ static void print_register(const char *name, uint64_t value) {
   println("");
 }
 
-static void print_register_pair(const char *name1, uint64_t value1,
-                                const char *name2, uint64_t value2) {
+static void print_register_pair(const char *name1, uint64_t value1, const char *name2,
+                                uint64_t value2) {
   print(name1);
   print(": ");
   print_hex64(value1);
@@ -131,9 +131,7 @@ static void print_register_pair(const char *name1, uint64_t value1,
   println("");
 }
 
-static void print_separator(void) {
-  println("----------------------------------------");
-}
+static void print_separator(void) { println("----------------------------------------"); }
 
 static void print_page_fault_info(uint64_t error_code) {
   print("PF: ");
@@ -280,8 +278,7 @@ __attribute__((noreturn)) void panic_exception(interrupt_frame_t *frame) {
 
   print_separator();
 
-  println(
-      "The system has encountured an error and has halted to prevent damage.");
+  println("The system has encountured an error and has halted to prevent damage.");
 
   println("HALT!!!");
 

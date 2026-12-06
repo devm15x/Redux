@@ -5,7 +5,6 @@
 #include <stddef.h>
 #include <stdint.h>
 
-
 #define REDUX_API_VERSION 3
 
 typedef struct {

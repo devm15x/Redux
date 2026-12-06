@@ -1,10 +1,10 @@
 #ifndef REDUX_ACPI_H
 #define REDUX_ACPI_H
 
-#include <stdint.h>
 #include <stdbool.h>
+#include <stdint.h>
 
-bool acpi_init(void *rsdp_address,uint64_t hhdm_offset);
+bool acpi_init(void *rsdp_address, uint64_t hhdm_offset);
 
 bool acpi_pm_timer_available(void);
 

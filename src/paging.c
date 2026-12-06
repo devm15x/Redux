@@ -1,15 +1,52 @@
 // please kill me
 // ram sucks
+// UPDATE: somehow it works. Wow i wrote a bitmap. Without help. Thats a surprise.
+
 #include "paging.h"
 #include "debug.h"
 #include <stddef.h>
 #include <stdint.h>
 
+#define TEST_ADDRESS 0x0000000040000000ULL
+
 static uint64_t g_hhdm_offset = 0;
 
-static uintptr_t next_free_page = 0;
-static uintptr_t free_region_end = 0;
-#define TEST_ADDRESS 0x0000000040000000ULL
+static uintptr_t highest_address = 0;
+static uint64_t page_count = 0;
+static size_t bitmap_size = 0;
+
+uint8_t *bitmap = NULL;
+uintptr_t bitmap_physical = 0;
+size_t bitmap_pages = 0;
+size_t region_size = 0;
+
+/* Bitmap helpers */
+
+static void bitmap_clear_page(size_t page_index) {
+  size_t byte_index = page_index / 8;
+  size_t bit_index = page_index % 8;
+
+  uint8_t mask = 1 << bit_index;
+  bitmap[byte_index] = bitmap[byte_index] & ~mask;
+}
+
+static void bitmap_set_page(size_t page_index) {
+  size_t byte_index = page_index / 8;
+  size_t bit_index = page_index % 8;
+
+  uint8_t mask = 1 << bit_index;
+  bitmap[byte_index] = bitmap[byte_index] | mask;
+}
+
+static bool bitmap_test_page(size_t page_index) {
+  size_t byte_index = page_index / 8;
+  size_t bit_index = page_index % 8;
+
+  uint8_t mask = 1 << bit_index;
+  return (bitmap[byte_index] & mask) != 0;
+}
+
+/* Address translation */
 
 void *paging_phys_to_virt(uintptr_t physical) {
   return (void *)(physical + g_hhdm_offset);
@@ -23,67 +60,147 @@ static uintptr_t read_cr3(void) {
   return value;
 }
 
+/* Physical memory allocation */
+
 uintptr_t paging_alloc_page(void) {
-  if (next_free_page == 0 || next_free_page + PAGE_SIZE > free_region_end) {
+  if (bitmap == NULL) {
     return 0;
   }
 
-  uintptr_t physical = next_free_page;
+  uint8_t *virtual;
 
-  next_free_page += PAGE_SIZE;
+  for (size_t page_index = 1; page_index < page_count; page_index++) {
+    if (!bitmap_test_page(page_index)) {
+      bitmap_set_page(page_index);
 
-  uint8_t *virtual = (uint8_t *)paging_phys_to_virt(physical);
+      uintptr_t physical = page_index * PAGE_SIZE;
+      virtual = paging_phys_to_virt(physical);
 
-  for (size_t i = 0; i < PAGE_SIZE; i++) {
-    virtual[i] = 0;
+      for (size_t i = 0; i < PAGE_SIZE; i++) {
+        virtual[i] = 0;
+      }
+
+      return physical;
+    }
   }
 
-  return physical;
+  return 0;
 }
 
 uintptr_t paging_alloc_pages(size_t count) {
-
-  if (count == 0) {
+  if (bitmap == NULL || count == 0 || count > page_count) {
     return 0;
   }
 
   if (count > SIZE_MAX / PAGE_SIZE) {
     return 0;
   }
-  size_t bytes_needed = count * PAGE_SIZE;
 
-  if (next_free_page == 0) {
-    return 0;
-  }
-  if (next_free_page > free_region_end) {
-    return 0;
-  }
-  if (bytes_needed > free_region_end - next_free_page) {
-    return 0;
+  size_t consecutive = 0;
+  size_t start_page = 0;
+
+  for (size_t page_index = 1; page_index < page_count; page_index++) {
+    if (!bitmap_test_page(page_index)) {
+      if (consecutive == 0) {
+        start_page = page_index;
+      }
+
+      consecutive++;
+
+      if (consecutive == count) {
+        for (size_t i = 0; i < count; i++) {
+          bitmap_set_page(start_page + i);
+        }
+
+        uintptr_t physical = start_page * PAGE_SIZE;
+        uint8_t *virtual = paging_phys_to_virt(physical);
+        size_t bytes_needed = count * PAGE_SIZE;
+
+        for (size_t i = 0; i < bytes_needed; i++) {
+          virtual[i] = 0;
+        }
+
+        return physical;
+      }
+    } else {
+      consecutive = 0;
+    }
   }
 
-  uintptr_t start = next_free_page;
-  next_free_page += bytes_needed;
-  uint8_t *pages_allocated = paging_phys_to_virt(start);
-  for (size_t i = 0; i < bytes_needed; i++) {
-    pages_allocated[i] = 0;
-  }
-  return start;
+  return 0;
 }
-static uintptr_t allocate_table_page(void) { return paging_alloc_page(); }
 
-static uint64_t *get_next_table(uint64_t *table, size_t index, uint64_t flags) {
+/* Physical memory freeing */
+
+void paging_free_page(uintptr_t physical) {
+  if (bitmap == NULL) {
+    return;
+  }
+
+  if (physical == 0) {
+    return;
+  }
+
+  if (physical % PAGE_SIZE != 0) {
+    return;
+  }
+
+  size_t page_index = physical / PAGE_SIZE;
+
+  if (page_index >= page_count) {
+    return;
+  }
+
+  if (bitmap_test_page(page_index)) {
+    bitmap_clear_page(page_index);
+  }
+}
+
+void paging_free_pages(uintptr_t physical, size_t count) {
+  if (bitmap == NULL || count == 0 || count > page_count) {
+    return;
+  }
+
+  if (physical == 0) {
+    return;
+  }
+
+  if (physical % PAGE_SIZE != 0) {
+    return;
+  }
+
+  size_t start_page = physical / PAGE_SIZE;
+
+  if (start_page >= page_count) {
+    return;
+  }
+
+  if (count > page_count - start_page) {
+    return;
+  }
+
+  for (size_t i = 0; i < count; i++) {
+    paging_free_page(physical + i * PAGE_SIZE);
+  }
+}
+
+/* Page table helpers */
+
+static uintptr_t allocate_table_page(void) {
+  return paging_alloc_page();
+}
+
+static uint64_t *get_next_table(uint64_t *table, size_t index,
+                                uint64_t flags) {
   uint64_t entry = table[index];
 
   if (entry & PAGE_PRESENT) {
-
     if (entry & PAGE_PS) {
       return NULL;
     }
 
     if (flags & PAGE_USER) {
       table[index] |= PAGE_USER;
-
       entry = table[index];
     }
 
@@ -109,15 +226,19 @@ static uint64_t *get_next_table(uint64_t *table, size_t index, uint64_t flags) {
   return (uint64_t *)paging_phys_to_virt(new_table);
 }
 
-void paging_init(struct limine_memmap_response *memmap, uint64_t hhdm_offset) {
-  g_hhdm_offset = hhdm_offset;
+/* Bitmap initialization */
 
-  next_free_page = 0;
-  free_region_end = 0;
+void paging_init(struct limine_memmap_response *memmap,
+                 uint64_t hhdm_offset) {
+  bitmap = NULL;
+  highest_address = 0;
+  g_hhdm_offset = hhdm_offset;
 
   if (memmap == NULL) {
     return;
   }
+
+  /* Find the highest usable physical address. */
 
   for (uint64_t i = 0; i < memmap->entry_count; i++) {
     struct limine_memmap_entry *entry = memmap->entries[i];
@@ -127,37 +248,103 @@ void paging_init(struct limine_memmap_response *memmap, uint64_t hhdm_offset) {
     }
 
     uintptr_t start = (entry->base + 4095) & ~((uintptr_t)4095);
-
     uintptr_t end = (entry->base + entry->length) & ~((uintptr_t)4095);
 
     if (end > start) {
-      next_free_page = start;
-
-      free_region_end = end;
-
-      break;
+      if (end > highest_address) {
+        highest_address = end;
+      }
     }
   }
+
+  page_count = highest_address / PAGE_SIZE;
+  bitmap_size = (page_count + 7) / 8;
+  bitmap_pages = (bitmap_size + (PAGE_SIZE - 1)) / PAGE_SIZE;
+
+  if (bitmap_size == 0) {
+    return;
+  }
+
+  /* Find storage for the bitmap. */
+
+  for (uint64_t i = 0; i < memmap->entry_count; i++) {
+    struct limine_memmap_entry *entry = memmap->entries[i];
+
+    if (entry->type != LIMINE_MEMMAP_USABLE) {
+      continue;
+    }
+
+    uintptr_t start = (entry->base + 4095) & ~((uintptr_t)4095);
+    uintptr_t end = (entry->base + entry->length) & ~((uintptr_t)4095);
+
+    if (end > start) {
+      region_size = end - start;
+
+      if (region_size >= (bitmap_pages * PAGE_SIZE)) {
+        bitmap_physical = start;
+        bitmap = paging_phys_to_virt(start);
+        break;
+      }
+    }
+  }
+
+  if (bitmap == NULL) {
+    return;
+  }
+
+  /* Initially mark every page occupied. */
+
+  for (size_t i = 0; i < bitmap_size; i++) {
+    bitmap[i] = 0xFF;
+  }
+
+  /* Mark usable physical pages free. */
+
+  for (uint64_t i = 0; i < memmap->entry_count; i++) {
+    struct limine_memmap_entry *entry = memmap->entries[i];
+
+    if (entry->type != LIMINE_MEMMAP_USABLE) {
+      continue;
+    }
+
+    uintptr_t start = (entry->base + 4095) & ~((uintptr_t)4095);
+    uintptr_t end = (entry->base + entry->length) & ~((uintptr_t)4095);
+
+    for (uintptr_t address = start; address < end; address += PAGE_SIZE) {
+      size_t page_index = address / PAGE_SIZE;
+      bitmap_clear_page(page_index);
+    }
+  }
+
+  /* Reserve the bitmap's own physical pages. */
+
+  size_t first_page = bitmap_physical / PAGE_SIZE;
+
+  for (size_t i = 0; i < bitmap_pages; i++) {
+    bitmap_set_page(first_page + i);
+  }
+
+  /* Physical address zero indicates allocation failure. */
+
+  bitmap_set_page(0);
 }
 
-bool paging_map_page(uintptr_t virtual_address, uintptr_t physical_address,
+/* Virtual memory mapping */
+
+bool paging_map_page(uintptr_t virtual_address,
+                     uintptr_t physical_address,
                      uint64_t flags) {
   virtual_address &= ~(PAGE_SIZE - 1);
-
   physical_address &= ~(PAGE_SIZE - 1);
 
   uintptr_t cr3 = read_cr3();
-
   uintptr_t pml4_physical = cr3 & PAGE_ADDRESS_MASK;
 
   uint64_t *pml4 = (uint64_t *)paging_phys_to_virt(pml4_physical);
 
   size_t pml4_index = (virtual_address >> 39) & 0x1FF;
-
   size_t pdpt_index = (virtual_address >> 30) & 0x1FF;
-
   size_t pd_index = (virtual_address >> 21) & 0x1FF;
-
   size_t pt_index = (virtual_address >> 12) & 0x1FF;
 
   uint64_t intermediate_flags = 0;
@@ -191,6 +378,8 @@ bool paging_map_page(uintptr_t virtual_address, uintptr_t physical_address,
   return true;
 }
 
+/* Paging test */
+
 bool paging_test(void) {
   qemu_debug_print("[PAGING] Starting USER page test...\n");
 
@@ -212,10 +401,6 @@ bool paging_test(void) {
 
   const uint64_t test_value = 0xCAFEBABEDEADBEEFULL;
 
-  /*
-   * Ring 0 is allowed to access user pages,
-   * so this tests the mapping without entering Ring 3 yet.
-   */
   *test = test_value;
 
   if (*test != test_value) {
@@ -223,9 +408,6 @@ bool paging_test(void) {
     return false;
   }
 
-  /*
-   * Check the same physical page through the HHDM.
-   */
   volatile uint64_t *physical_view =
       (volatile uint64_t *)paging_phys_to_virt(physical);
 

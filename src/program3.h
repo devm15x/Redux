@@ -5,8 +5,6 @@
 
 void program_run3(const char *path);
 
-void program_initialize3(
-    struct limine_framebuffer *framebuffer
-);
+void program_initialize3(struct limine_framebuffer *framebuffer);
 
 #endif

@@ -3,22 +3,19 @@
 
 #include <stdint.h>
 
-//input
+// input
 static inline uint8_t inb(uint16_t port) {
-    uint8_t value;
+  uint8_t value;
 
-    __asm__ volatile("inb %w1, %b0" : "=a"(value) : "Nd"(port) : "memory");
-    return value;
+  __asm__ volatile("inb %w1, %b0" : "=a"(value) : "Nd"(port) : "memory");
+  return value;
 }
 
-//output
+// output
 static inline void outb(uint16_t port, uint8_t value) {
-    __asm__ volatile("outb %b0, %w1" : : "a"(value), "Nd"(port) : "memory");
+  __asm__ volatile("outb %b0, %w1" : : "a"(value), "Nd"(port) : "memory");
 }
 
-
-static inline void io_wait(void) {
-    outb(0x80, 0); 
-}
+static inline void io_wait(void) { outb(0x80, 0); }
 
 #endif

@@ -21,8 +21,7 @@
 
 #define USER_API_ADDRESS 0x0000000070000000ULL
 
-static uint8_t program_file_buffer[PROGRAM_FILE_BUFFER_SIZE]
-    __attribute__((aligned(16)));
+static uint8_t program_file_buffer[PROGRAM_FILE_BUFFER_SIZE] __attribute__((aligned(16)));
 
 static struct limine_framebuffer *g_program_framebuffer = NULL;
 
@@ -36,8 +35,7 @@ void program_initialize3(struct limine_framebuffer *framebuffer) {
 uint64_t register_stub(uint32_t syscall_number);
 uint64_t register_exit_stub(void);
 
-static void program_write_bytes(uint64_t address, const uint8_t *bytes,
-                                size_t count) {
+static void program_write_bytes(uint64_t address, const uint8_t *bytes, size_t count) {
   uint8_t *destination = (uint8_t *)(uintptr_t)address;
 
   for (size_t i = 0; i < count; i++) {
@@ -50,8 +48,7 @@ static int program_setup_user_runtime(void) {
     return 1;
   }
 
-  for (uint64_t address = USER_STACK_BOTTOM; address < USER_STACK_TOP;
-       address += PAGE_SIZE) {
+  for (uint64_t address = USER_STACK_BOTTOM; address < USER_STACK_TOP; address += PAGE_SIZE) {
     uintptr_t physical = paging_alloc_page();
 
     if (physical == 0) {
@@ -69,8 +66,7 @@ static int program_setup_user_runtime(void) {
     return 0;
   }
 
-  if (!paging_map_page(USER_API_ADDRESS, api_physical,
-                       PAGE_USER | PAGE_WRITABLE)) {
+  if (!paging_map_page(USER_API_ADDRESS, api_physical, PAGE_USER | PAGE_WRITABLE)) {
     return 0;
   }
 
@@ -92,15 +88,12 @@ static int program_setup_user_runtime(void) {
 
   user_api->clear = (void (*)(uint32_t))(uintptr_t)register_stub(5);
 
-  user_api->put_pixel =
-      (void (*)(uint32_t, uint32_t, uint32_t))(uintptr_t)register_stub(6);
+  user_api->put_pixel = (void (*)(uint32_t, uint32_t, uint32_t))(uintptr_t)register_stub(6);
 
   user_api->get_scancode = (uint8_t (*)(void))(uintptr_t)register_stub(7);
 
-  user_api->scancode_to_ascii =
-      (uint8_t (*)(uint8_t))(uintptr_t)register_stub(8);
-  user_api->draw_rect =
-      (void (*)(const redux_rect_t *))(uintptr_t)register_stub(9);
+  user_api->scancode_to_ascii = (uint8_t (*)(uint8_t))(uintptr_t)register_stub(8);
+  user_api->draw_rect = (void (*)(const redux_rect_t *))(uintptr_t)register_stub(9);
 
   user_exit_stub = register_exit_stub();
 
@@ -153,36 +146,34 @@ static void debug_print_path(const char *path) {
 
 #define PROGRAM_DEBUG_MESSAGE(text) debug_print(text)
 
-#define PROGRAM_DEBUG_UINT(name, value)                                        \
-  debug_print_uint(name, (uint64_t)(value))
+#define PROGRAM_DEBUG_UINT(name, value) debug_print_uint(name, (uint64_t)(value))
 
-#define PROGRAM_DEBUG_HEX(name, value)                                         \
-  debug_print_hex(name, (uint64_t)(uintptr_t)(value))
+#define PROGRAM_DEBUG_HEX(name, value) debug_print_hex(name, (uint64_t)(uintptr_t)(value))
 
 #define PROGRAM_DEBUG_PATH(path) debug_print_path(path)
 
 #else
 
-#define PROGRAM_DEBUG_MESSAGE(text)                                            \
-  do {                                                                         \
-    (void)(text);                                                              \
+#define PROGRAM_DEBUG_MESSAGE(text)                                                                \
+  do {                                                                                             \
+    (void)(text);                                                                                  \
   } while (0)
 
-#define PROGRAM_DEBUG_UINT(name, value)                                        \
-  do {                                                                         \
-    (void)(name);                                                              \
-    (void)(value);                                                             \
+#define PROGRAM_DEBUG_UINT(name, value)                                                            \
+  do {                                                                                             \
+    (void)(name);                                                                                  \
+    (void)(value);                                                                                 \
   } while (0)
 
-#define PROGRAM_DEBUG_HEX(name, value)                                         \
-  do {                                                                         \
-    (void)(name);                                                              \
-    (void)(value);                                                             \
+#define PROGRAM_DEBUG_HEX(name, value)                                                             \
+  do {                                                                                             \
+    (void)(name);                                                                                  \
+    (void)(value);                                                                                 \
   } while (0)
 
-#define PROGRAM_DEBUG_PATH(path)                                               \
-  do {                                                                         \
-    (void)(path);                                                              \
+#define PROGRAM_DEBUG_PATH(path)                                                                   \
+  do {                                                                                             \
+    (void)(path);                                                                                  \
   } while (0)
 
 #endif
@@ -355,8 +346,7 @@ void program_run3(const char *path) {
 
   PROGRAM_DEBUG_MESSAGE("Calling load_elf_binary.");
 
-  elf_load_info_t load_info =
-      load_elf3_binary(program_file_buffer, (size_t)file_size);
+  elf_load_info_t load_info = load_elf3_binary(program_file_buffer, (size_t)file_size);
 
   PROGRAM_DEBUG_UINT("ELF load result", load_info.result);
 
@@ -403,8 +393,7 @@ void program_run3(const char *path) {
 
   *(uint64_t *)(uintptr_t)user_rsp = user_exit_stub;
 
-  exit_code = (int)jump_usermode((uint64_t)(uintptr_t)load_info.entry, user_rsp,
-                                 USER_API_ADDRESS);
+  exit_code = (int)jump_usermode((uint64_t)(uintptr_t)load_info.entry, user_rsp, USER_API_ADDRESS);
 
   PROGRAM_DEBUG_MESSAGE("ELF entry returned successfully.");
 

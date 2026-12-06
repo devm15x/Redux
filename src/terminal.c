@@ -67,9 +67,7 @@ void terminal_initialize(struct limine_framebuffer *framebuffer) {
  * ============================================================
  */
 
-struct limine_framebuffer *terminal_get_framebuffer(void) {
-  return terminal_framebuffer;
-}
+struct limine_framebuffer *terminal_get_framebuffer(void) { return terminal_framebuffer; }
 
 /* ============================================================
  * Colours
@@ -123,8 +121,7 @@ static void terminal_draw_cursor(void) {
     return;
   }
 
-  psf_draw_char(219, cursor_x, cursor_y, current_foreground,
-                current_background);
+  psf_draw_char(219, cursor_x, cursor_y, current_foreground, current_background);
 
   cursor_visible = 1;
 }
@@ -134,8 +131,7 @@ static void terminal_erase_cursor(void) {
     return;
   }
 
-  psf_draw_char(' ', cursor_x, cursor_y, current_foreground,
-                current_background);
+  psf_draw_char(' ', cursor_x, cursor_y, current_foreground, current_background);
 
   cursor_visible = 0;
 }
@@ -221,8 +217,7 @@ static void terminal_scroll(void) {
 
   uint64_t byte_offset = (uint64_t)pixel_rows_to_move * pitch;
 
-  uint64_t bytes_to_copy =
-      (terminal_framebuffer->height - pixel_rows_to_move) * pitch;
+  uint64_t bytes_to_copy = (terminal_framebuffer->height - pixel_rows_to_move) * pitch;
 
   /*
    * Copy framebuffer upward by one text row.
@@ -307,16 +302,14 @@ void terminal_putchar(char c) {
       cursor_x = terminal_width - 1;
     }
 
-    psf_draw_char(' ', cursor_x, cursor_y, current_foreground,
-                  current_background);
+    psf_draw_char(' ', cursor_x, cursor_y, current_foreground, current_background);
 
     terminal_draw_cursor();
 
     return;
   }
 
-  psf_draw_char((uint8_t)c, cursor_x, cursor_y, current_foreground,
-                current_background);
+  psf_draw_char((uint8_t)c, cursor_x, cursor_y, current_foreground, current_background);
 
   cursor_x++;
 
@@ -333,9 +326,7 @@ void terminal_putchar(char c) {
  * Printing
  * ============================================================
  */
-void terminal_putpixel(uint32_t x, uint32_t y, uint32_t color) {
-  put_pixel(x, y, color);
-}
+void terminal_putpixel(uint32_t x, uint32_t y, uint32_t color) { put_pixel(x, y, color); }
 
 void draw_rect(int x, int y, int w, int h, uint32_t color) {
   for (int py = 0; py < h; py++) {
