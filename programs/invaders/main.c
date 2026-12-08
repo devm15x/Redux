@@ -57,8 +57,7 @@ typedef struct {
 /* Drawing                                                   */
 /* --------------------------------------------------------- */
 
-static void rect(const redux_api_t *api, int x, int y, int w, int h,
-                 uint32_t color) {
+static void rect(const redux_api_t *api, int x, int y, int w, int h, uint32_t color) {
   redux_rect_t r;
 
   r.x = x;
@@ -166,8 +165,8 @@ int main(const redux_api_t *api) {
           if (!enemy->alive)
             continue;
 
-          if (bullet_x >= enemy->x && bullet_x < enemy->x + INVADER_W &&
-              bullet_y >= enemy->y && bullet_y < enemy->y + INVADER_H) {
+          if (bullet_x >= enemy->x && bullet_x < enemy->x + INVADER_W && bullet_y >= enemy->y &&
+              bullet_y < enemy->y + INVADER_H) {
             enemy->alive = 0;
             bullet_active = 0;
           }

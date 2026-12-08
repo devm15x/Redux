@@ -4,6 +4,10 @@ obj/
 # ISO build directory
 iso_root/
 
+redux/
+
+Redux Quickstart Package.zip
+
 qemu.bat
 
 qemu-modernpc.bat

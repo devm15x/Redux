@@ -58,6 +58,16 @@ actually you can.
 
 just tell me what happened afterwards :P
 
+## 🚀 WANNA RUN THE THING?
+
+[DOWNLOAD THE QUICKSTART PACKAGE](https://github.com/devm15x/Redux/releases/tag/Quickstart)
+
+Requires QEMU.
+
+No compiling required.
+Space Invaders included.
+Praying optional but recommended.
+
 ## 🤔 Why Redux?
 
 idk.
